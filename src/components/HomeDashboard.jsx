@@ -20,6 +20,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
       supabase
         .from('family_notes')
         .select('*')
+        .not('content', 'like', '[CHORE]%')
         .order('is_pinned', { ascending: false })
         .order('created_at', { ascending: false })
         .limit(10),
