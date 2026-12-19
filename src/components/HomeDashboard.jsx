@@ -11,45 +11,76 @@ function getDaysLeft(dateStr) {
   return Math.round((target - now) / (1000 * 60 * 60 * 24));
 }
 
-// Component biểu đồ vòng tròn (Donut Chart) gọn nhẹ bằng SVG thuần
-function DonutChart({ percent, color, label, sub }) {
+// Component biểu đồ vòng tròn (Donut Chart) gradient sinh động bằng SVG thuần
+function VividDonut({
+  id,
+  percent,
+  displayText,
+  gradStart,
+  gradEnd,
+  bgClass,
+  textClass,
+  icon,
+  label,
+  sub,
+  onClick,
+}) {
   const safePercent = Math.max(0, Math.min(100, percent || 0));
-  const radius = 34;
+  const radius = 36;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (safePercent / 100) * circumference;
 
   return (
-    <div className="flex flex-col items-center justify-center bg-slate-50/80 rounded-2xl p-3 border border-slate-100">
-      <div className="relative w-20 h-20 flex items-center justify-center">
-        <svg className="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group flex flex-col items-center justify-center rounded-3xl p-3.5 border border-white/80 shadow-sm hover:shadow-md transition-all duration-200 active:scale-[0.97] cursor-pointer ${bgClass}`}
+    >
+      <div className="relative w-24 h-24 flex items-center justify-center">
+        <svg className="w-24 h-24 -rotate-90 drop-shadow-sm" viewBox="0 0 92 92">
+          <defs>
+            <linearGradient id={`grad-${id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={gradStart} />
+              <stop offset="100%" stopColor={gradEnd} />
+            </linearGradient>
+          </defs>
+          {/* Vòng nền */}
           <circle
-            cx="40"
-            cy="40"
+            cx="46"
+            cy="46"
             r={radius}
             fill="none"
-            stroke="#e2e8f0"
-            strokeWidth="8"
+            stroke="rgba(148,163,184,0.22)"
+            strokeWidth="9"
           />
+          {/* Vòng dữ liệu gradient */}
           <circle
-            cx="40"
-            cy="40"
+            cx="46"
+            cy="46"
             r={radius}
             fill="none"
-            stroke={color}
-            strokeWidth="8"
+            stroke={`url(#grad-${id})`}
+            strokeWidth="9"
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={offset}
             className="transition-all duration-700 ease-out"
           />
         </svg>
-        <span className="absolute text-sm font-extrabold text-slate-800">
-          {safePercent}%
-        </span>
+
+        <div className="absolute flex flex-col items-center justify-center leading-none">
+          <span className="text-base mb-0.5 group-hover:scale-110 transition-transform">
+            {icon}
+          </span>
+          <span className={`text-sm font-black ${textClass}`}>
+            {displayText ?? `${safePercent}%`}
+          </span>
+        </div>
       </div>
-      <div className="text-xs font-extrabold text-slate-700 mt-1.5">{label}</div>
-      <div className="text-[10px] font-medium text-slate-400">{sub}</div>
-    </div>
+
+      <div className="text-xs font-extrabold text-slate-800 mt-1.5">{label}</div>
+      <div className="text-[10px] font-semibold text-slate-500 mt-0.5">{sub}</div>
+    </button>
   );
 }
 
@@ -69,6 +100,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
     hwTotal: 0,
     chi: 0,
     shoppingPending: 0,
+    shoppingTotal: 0,
     memories: 0,
   });
 
@@ -80,32 +112,36 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
     const today = new Date().toISOString().split('T')[0];
     const firstDayOfMonth = today.slice(0, 7) + '-01';
 
-    const [notesRes, eventsRes, shopRes, financeRes, memRes] = await Promise.all([
-      supabase
-        .from('family_notes')
-        .select('*')
-        .order('is_pinned', { ascending: false })
-        .order('created_at', { ascending: false })
-        .limit(100),
-      supabase
-        .from('family_events')
-        .select('*')
-        .neq('category', 'tkb')
-        .gte('event_date', today)
-        .order('event_date', { ascending: true })
-        .order('start_time', { ascending: true }),
-      supabase
-        .from('shopping_items')
-        .select('id', { count: 'exact', head: true })
-        .eq('is_bought', false),
-      supabase
-        .from('family_transactions')
-        .select('type, amount')
-        .gte('transaction_date', firstDayOfMonth),
-      supabase
-        .from('family_memories')
-        .select('id', { count: 'exact', head: true }),
-    ]);
+    const [notesRes, eventsRes, shopPendingRes, shopAllRes, financeRes, memRes] =
+      await Promise.all([
+        supabase
+          .from('family_notes')
+          .select('*')
+          .order('is_pinned', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase
+          .from('family_events')
+          .select('*')
+          .neq('category', 'tkb')
+          .gte('event_date', today)
+          .order('event_date', { ascending: true })
+          .order('start_time', { ascending: true }),
+        supabase
+          .from('shopping_items')
+          .select('id', { count: 'exact', head: true })
+          .eq('is_bought', false),
+        supabase
+          .from('shopping_items')
+          .select('id', { count: 'exact', head: true }),
+        supabase
+          .from('family_transactions')
+          .select('type, amount')
+          .gte('transaction_date', firstDayOfMonth),
+        supabase
+          .from('family_memories')
+          .select('id', { count: 'exact', head: true }),
+      ]);
 
     let choresTotal = 0;
     let choresDone = 0;
@@ -122,10 +158,16 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         if (text.startsWith('[CHORE]')) {
           try {
             const payload = JSON.parse(text.replace('[CHORE]', ''));
-            const assignee = payload.assignee || payload.member || n.author_name || 'Cả nhà';
+            const assignee =
+              payload.assignee || payload.member || n.author_name || 'Cả nhà';
             // Admin thấy tất cả. Thành viên CHỈ thấy đúng việc giao cho chính mình.
             if (userIsAdmin || assignee === currentUser) {
-              const prog = typeof payload.progress === 'number' ? payload.progress : payload.done ? 100 : 0;
+              const prog =
+                typeof payload.progress === 'number'
+                  ? payload.progress
+                  : payload.done
+                  ? 100
+                  : 0;
               choresTotal += 1;
               choresProgressSum += prog;
               if (payload.done) choresDone += 1;
@@ -172,7 +214,8 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
       hwDone,
       hwTotal,
       chi,
-      shoppingPending: shopRes.count || 0,
+      shoppingPending: shopPendingRes.count || 0,
+      shoppingTotal: shopAllRes.count || 0,
       memories: memRes.count || 0,
     });
   }
@@ -208,104 +251,89 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
   const choresPending = stats.choresTotal - stats.choresDone;
   const hwPending = stats.hwTotal - stats.hwDone;
   const hwPercent = stats.hwTotal ? Math.round((stats.hwDone / stats.hwTotal) * 100) : 0;
-  const choresPercent = stats.choresTotal ? Math.round((stats.choresDone / stats.choresTotal) * 100) : 0;
+  const choresPercent = stats.choresTotal
+    ? Math.round((stats.choresDone / stats.choresTotal) * 100)
+    : 0;
+  const shoppingBought = Math.max(0, stats.shoppingTotal - stats.shoppingPending);
+  const shoppingPercent = stats.shoppingTotal
+    ? Math.round((shoppingBought / stats.shoppingTotal) * 100)
+    : 100;
 
   return (
-    <div className="w-full p-2.5 md:p-5 space-y-3">
-      {/* Banner chào gọn gàng */}
-      <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 rounded-2xl px-4 py-3 text-white shadow-sm flex items-center justify-between gap-2">
+    <div className="w-full p-2.5 md:p-5 space-y-3.5">
+      {/* Banner chào sinh động */}
+      <div className="bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 rounded-3xl px-5 py-3.5 text-white shadow-lg shadow-blue-200/60 flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-base md:text-lg font-extrabold truncate">
-            Chào {currentUser || 'cả nhà'}! 👋
+          <h2 className="text-base md:text-xl font-black truncate tracking-tight">
+            Chào {currentUser || 'cả nhà'}! ✨
           </h2>
-          <p className="text-[11px] text-blue-100">
-            {stats.events} lịch • {hwPending} bài tập • {choresPending} việc nhà • {stats.shoppingPending} cần mua
+          <p className="text-[11px] md:text-xs text-blue-50 mt-0.5 font-medium">
+            {stats.events} lịch sắp tới • {hwPending} bài tập • {choresPending} việc nhà •{' '}
+            {stats.shoppingPending} món cần mua
           </p>
         </div>
-        <span className="shrink-0 text-[11px] font-bold bg-white/20 px-2.5 py-1 rounded-full capitalize">
+        <span className="shrink-0 text-[11px] font-extrabold bg-white/25 backdrop-blur-md px-3 py-1.5 rounded-full capitalize border border-white/20">
           {todayShort}
         </span>
       </div>
 
-      {/* KHU VỰC BIỂU ĐỒ TRỰC QUAN */}
-      <section className="bg-white rounded-2xl p-3 md:p-4 border border-slate-200/80 shadow-sm space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
-            📊 Tổng quan tiến độ trực quan
-          </h3>
-          <span className="text-[10px] font-bold text-slate-400">
-            Cập nhật tự động
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          {/* 2 biểu đồ vòng tròn */}
-          <div className="md:col-span-5 grid grid-cols-2 gap-2.5">
-            <DonutChart
-              percent={hwPercent}
-              color="#4f46e5"
-              label="Bài tập"
-              sub={`${stats.hwDone}/${stats.hwTotal} đã xong`}
-            />
-            <DonutChart
-              percent={choresPercent}
-              color="#f59e0b"
-              label="Việc nhà"
-              sub={`${stats.choresDone}/${stats.choresTotal} đã xong`}
-            />
-          </div>
-
-          {/* Biểu đồ thanh ngang so sánh */}
-          <div className="md:col-span-7 space-y-2.5 bg-slate-50/80 rounded-2xl p-3 border border-slate-100">
-            <div className="space-y-1">
-              <div className="flex justify-between text-[11px] font-bold">
-                <span className="text-indigo-700">📝 Hoàn thành bài tập</span>
-                <span className="text-slate-600">{stats.hwDone}/{stats.hwTotal} ({hwPercent}%)</span>
-              </div>
-              <div className="w-full h-2.5 bg-slate-200/80 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-indigo-500 to-blue-500 rounded-full transition-all duration-700"
-                  style={{ width: `${hwPercent}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex justify-between text-[11px] font-bold">
-                <span className="text-amber-700">✅ Tiến độ trung bình việc nhà</span>
-                <span className="text-slate-600">{stats.choresAvgProgress}%</span>
-              </div>
-              <div className="w-full h-2.5 bg-slate-200/80 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-amber-400 to-orange-500 rounded-full transition-all duration-700"
-                  style={{ width: `${stats.choresAvgProgress}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Chỉ số phụ dạng badge màu */}
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <div className="bg-white rounded-xl p-2 text-center border border-slate-100">
-                <div className="text-xs font-extrabold text-sky-600">{stats.events}</div>
-                <div className="text-[10px] text-slate-400 font-semibold">Sự kiện</div>
-              </div>
-              <div className="bg-white rounded-xl p-2 text-center border border-slate-100">
-                <div className="text-xs font-extrabold text-violet-600">{stats.shoppingPending}</div>
-                <div className="text-[10px] text-slate-400 font-semibold">Cần mua</div>
-              </div>
-              <div className="bg-white rounded-xl p-2 text-center border border-slate-100">
-                <div className="text-xs font-extrabold text-rose-500">{stats.memories}</div>
-                <div className="text-[10px] text-slate-400 font-semibold">Kỷ niệm</div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* 4 BIỂU ĐỒ VÒNG TRÒN ĐA SẮC (Lưới 2x2 trên điện thoại, 4 cột trên máy tính) */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 md:gap-3.5">
+        <VividDonut
+          id="hw"
+          percent={hwPercent}
+          gradStart="#6366f1"
+          gradEnd="#3b82f6"
+          bgClass="bg-gradient-to-br from-indigo-50/90 to-blue-50/70"
+          textClass="text-indigo-700"
+          icon="📝"
+          label="Bài tập"
+          sub={`${stats.hwDone}/${stats.hwTotal} đã xong`}
+          onClick={() => onNavigate('calendar')}
+        />
+        <VividDonut
+          id="chores"
+          percent={choresPercent}
+          gradStart="#f59e0b"
+          gradEnd="#f43f5e"
+          bgClass="bg-gradient-to-br from-amber-50/90 to-orange-50/70"
+          textClass="text-orange-600"
+          icon="✅"
+          label="Việc nhà"
+          sub={`${stats.choresDone}/${stats.choresTotal} đã xong`}
+          onClick={() => onNavigate('chores')}
+        />
+        <VividDonut
+          id="progress"
+          percent={stats.choresAvgProgress}
+          gradStart="#10b981"
+          gradEnd="#06b6d4"
+          bgClass="bg-gradient-to-br from-emerald-50/90 to-teal-50/70"
+          textClass="text-emerald-700"
+          icon="⚡"
+          label="Tiến độ TB"
+          sub="Trung bình việc nhà"
+          onClick={() => onNavigate('chores')}
+        />
+        <VividDonut
+          id="shop"
+          percent={shoppingPercent}
+          displayText={`${stats.shoppingPending} món`}
+          gradStart="#a855f7"
+          gradEnd="#ec4899"
+          bgClass="bg-gradient-to-br from-violet-50/90 to-pink-50/70"
+          textClass="text-violet-700"
+          icon="🛒"
+          label="Mua sắm"
+          sub={`${shoppingBought}/${stats.shoppingTotal} đã mua`}
+          onClick={() => onNavigate('shopping')}
+        />
       </section>
 
       {/* 4 KHỐI THÔNG TIN QUAN TRỌNG */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {/* 1. Lịch & sự kiện sắp tới */}
-        <section className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-sm space-y-2">
+        <section className="bg-white/95 rounded-3xl p-3.5 border border-slate-200/80 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
               📅 Lịch sắp tới ({stats.events})
@@ -318,7 +346,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
             </button>
           </div>
           {upcomingEvents.length === 0 ? (
-            <p className="text-xs text-slate-400 text-center py-1.5">
+            <p className="text-xs text-slate-400 text-center py-2">
               Không có sự kiện nào sắp tới.
             </p>
           ) : (
@@ -329,7 +357,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
                 return (
                   <div
                     key={ev.id}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-sky-50/70 border border-sky-100"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-sky-50/70 border border-sky-100"
                   >
                     <div className="min-w-0">
                       <div className="font-bold text-slate-800 text-xs truncate">
@@ -360,7 +388,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         </section>
 
         {/* 2. Bài tập chưa hoàn thành */}
-        <section className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-sm space-y-2">
+        <section className="bg-white/95 rounded-3xl p-3.5 border border-slate-200/80 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
               📝 Bài tập chưa xong ({hwPending})
@@ -373,7 +401,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
             </button>
           </div>
           {pendingHw.length === 0 ? (
-            <p className="text-xs text-emerald-600 font-semibold text-center py-1.5">
+            <p className="text-xs text-emerald-600 font-semibold text-center py-2">
               🎉 Hết bài tập tồn đọng!
             </p>
           ) : (
@@ -384,7 +412,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
                 return (
                   <div
                     key={hw.id}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border ${
+                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border ${
                       isOverdue
                         ? 'bg-rose-50/70 border-rose-200'
                         : 'bg-indigo-50/50 border-indigo-100'
@@ -419,7 +447,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         </section>
 
         {/* 3. Việc nhà đang chờ */}
-        <section className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-sm space-y-2">
+        <section className="bg-white/95 rounded-3xl p-3.5 border border-slate-200/80 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
               ✅ Việc nhà đang chờ ({choresPending})
@@ -432,7 +460,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
             </button>
           </div>
           {pendingChores.length === 0 ? (
-            <p className="text-xs text-emerald-600 font-semibold text-center py-1.5">
+            <p className="text-xs text-emerald-600 font-semibold text-center py-2">
               🎉 Đã xong hết việc nhà!
             </p>
           ) : (
@@ -444,7 +472,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
                 return (
                   <div
                     key={ch.id}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-50/70 border border-amber-100"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-amber-50/70 border border-amber-100"
                   >
                     <div className="min-w-0">
                       <div className="font-bold text-slate-800 text-xs truncate">
@@ -467,7 +495,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         </section>
 
         {/* 4. Lời nhắn nhanh cho cả nhà */}
-        <section className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-sm space-y-2">
+        <section className="bg-white/95 rounded-3xl p-3.5 border border-slate-200/80 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
               📢 Lời nhắn cả nhà ({notes.length})
@@ -479,11 +507,11 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
               value={newNote}
               onChange={(e) => setNewNote(e.target.value)}
               placeholder="Nhắn nhanh..."
-              className="flex-1 px-3 py-1.5 text-xs rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="flex-1 px-3 py-2 text-xs rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             <button
               type="submit"
-              className="bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl cursor-pointer active:scale-95"
+              className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-bold px-3.5 py-2 rounded-2xl cursor-pointer active:scale-95 shadow-sm"
             >
               Gửi
             </button>
@@ -497,7 +525,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
               notes.map((n) => (
                 <div
                   key={n.id}
-                  className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-100"
+                  className="flex items-start justify-between gap-2 px-3 py-1.5 rounded-2xl bg-slate-50 border border-slate-100"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-slate-800">{n.content}</p>
