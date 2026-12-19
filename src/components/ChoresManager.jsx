@@ -139,12 +139,10 @@ export default function ChoresManager({ currentUser, userIsAdmin }) {
   }
 
   // PHÂN QUYỀN HIỂN THỊ:
-  // Admin thấy tất cả. Thành viên chỉ thấy việc của chính mình hoặc "Cả nhà".
+  // Admin thấy tất cả. Thành viên CHỈ thấy đúng việc giao cho chính mình.
   const visibleChores = admin
     ? chores
-    : chores.filter(
-        (c) => c.assignee === currentUser || c.assignee === 'Cả nhà'
-      );
+    : chores.filter((c) => c.assignee === currentUser);
 
   const filtered =
     admin && filterMember !== 'all'
