@@ -11,6 +11,48 @@ function getDaysLeft(dateStr) {
   return Math.round((target - now) / (1000 * 60 * 60 * 24));
 }
 
+// Component biểu đồ vòng tròn (Donut Chart) gọn nhẹ bằng SVG thuần
+function DonutChart({ percent, color, label, sub }) {
+  const safePercent = Math.max(0, Math.min(100, percent || 0));
+  const radius = 34;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (safePercent / 100) * circumference;
+
+  return (
+    <div className="flex flex-col items-center justify-center bg-slate-50/80 rounded-2xl p-3 border border-slate-100">
+      <div className="relative w-20 h-20 flex items-center justify-center">
+        <svg className="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+          <circle
+            cx="40"
+            cy="40"
+            r={radius}
+            fill="none"
+            stroke="#e2e8f0"
+            strokeWidth="8"
+          />
+          <circle
+            cx="40"
+            cy="40"
+            r={radius}
+            fill="none"
+            stroke={color}
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={offset}
+            className="transition-all duration-700 ease-out"
+          />
+        </svg>
+        <span className="absolute text-sm font-extrabold text-slate-800">
+          {safePercent}%
+        </span>
+      </div>
+      <div className="text-xs font-extrabold text-slate-700 mt-1.5">{label}</div>
+      <div className="text-[10px] font-medium text-slate-400">{sub}</div>
+    </div>
+  );
+}
+
 export default function HomeDashboard({ currentUser, onNavigate }) {
   const userIsAdmin = isAdmin(currentUser);
   const [notes, setNotes] = useState([]);
@@ -22,6 +64,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
     events: 0,
     choresDone: 0,
     choresTotal: 0,
+    choresAvgProgress: 0,
     hwDone: 0,
     hwTotal: 0,
     chi: 0,
@@ -66,6 +109,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
 
     let choresTotal = 0;
     let choresDone = 0;
+    let choresProgressSum = 0;
     let hwTotal = 0;
     let hwDone = 0;
     const choresList = [];
@@ -81,9 +125,11 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
             const assignee = payload.assignee || payload.member || n.author_name || 'Cả nhà';
             // Admin thấy tất cả. Thành viên CHỈ thấy đúng việc giao cho chính mình.
             if (userIsAdmin || assignee === currentUser) {
+              const prog = typeof payload.progress === 'number' ? payload.progress : payload.done ? 100 : 0;
               choresTotal += 1;
+              choresProgressSum += prog;
               if (payload.done) choresDone += 1;
-              else choresList.push({ id: n.id, ...payload, assignee });
+              else choresList.push({ id: n.id, ...payload, assignee, progress: prog });
             }
           } catch {
             // bỏ qua nếu lỗi parse
@@ -122,6 +168,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
       events: evList.length,
       choresDone,
       choresTotal,
+      choresAvgProgress: choresTotal ? Math.round(choresProgressSum / choresTotal) : 0,
       hwDone,
       hwTotal,
       chi,
@@ -160,10 +207,12 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
 
   const choresPending = stats.choresTotal - stats.choresDone;
   const hwPending = stats.hwTotal - stats.hwDone;
+  const hwPercent = stats.hwTotal ? Math.round((stats.hwDone / stats.hwTotal) * 100) : 0;
+  const choresPercent = stats.choresTotal ? Math.round((stats.choresDone / stats.choresTotal) * 100) : 0;
 
   return (
     <div className="w-full p-2.5 md:p-5 space-y-3">
-      {/* Banner chào siêu gọn kèm tóm tắt số lượng */}
+      {/* Banner chào gọn gàng */}
       <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 rounded-2xl px-4 py-3 text-white shadow-sm flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base md:text-lg font-extrabold truncate">
@@ -178,7 +227,82 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         </span>
       </div>
 
-      {/* 4 KHỐI THÔNG TIN QUAN TRỌNG (Cô đọng trên 1 trang) */}
+      {/* KHU VỰC BIỂU ĐỒ TRỰC QUAN */}
+      <section className="bg-white rounded-2xl p-3 md:p-4 border border-slate-200/80 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
+            📊 Tổng quan tiến độ trực quan
+          </h3>
+          <span className="text-[10px] font-bold text-slate-400">
+            Cập nhật tự động
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+          {/* 2 biểu đồ vòng tròn */}
+          <div className="md:col-span-5 grid grid-cols-2 gap-2.5">
+            <DonutChart
+              percent={hwPercent}
+              color="#4f46e5"
+              label="Bài tập"
+              sub={`${stats.hwDone}/${stats.hwTotal} đã xong`}
+            />
+            <DonutChart
+              percent={choresPercent}
+              color="#f59e0b"
+              label="Việc nhà"
+              sub={`${stats.choresDone}/${stats.choresTotal} đã xong`}
+            />
+          </div>
+
+          {/* Biểu đồ thanh ngang so sánh */}
+          <div className="md:col-span-7 space-y-2.5 bg-slate-50/80 rounded-2xl p-3 border border-slate-100">
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px] font-bold">
+                <span className="text-indigo-700">📝 Hoàn thành bài tập</span>
+                <span className="text-slate-600">{stats.hwDone}/{stats.hwTotal} ({hwPercent}%)</span>
+              </div>
+              <div className="w-full h-2.5 bg-slate-200/80 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-indigo-500 to-blue-500 rounded-full transition-all duration-700"
+                  style={{ width: `${hwPercent}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px] font-bold">
+                <span className="text-amber-700">✅ Tiến độ trung bình việc nhà</span>
+                <span className="text-slate-600">{stats.choresAvgProgress}%</span>
+              </div>
+              <div className="w-full h-2.5 bg-slate-200/80 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-400 to-orange-500 rounded-full transition-all duration-700"
+                  style={{ width: `${stats.choresAvgProgress}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Chỉ số phụ dạng badge màu */}
+            <div className="grid grid-cols-3 gap-2 pt-1">
+              <div className="bg-white rounded-xl p-2 text-center border border-slate-100">
+                <div className="text-xs font-extrabold text-sky-600">{stats.events}</div>
+                <div className="text-[10px] text-slate-400 font-semibold">Sự kiện</div>
+              </div>
+              <div className="bg-white rounded-xl p-2 text-center border border-slate-100">
+                <div className="text-xs font-extrabold text-violet-600">{stats.shoppingPending}</div>
+                <div className="text-[10px] text-slate-400 font-semibold">Cần mua</div>
+              </div>
+              <div className="bg-white rounded-xl p-2 text-center border border-slate-100">
+                <div className="text-xs font-extrabold text-rose-500">{stats.memories}</div>
+                <div className="text-[10px] text-slate-400 font-semibold">Kỷ niệm</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4 KHỐI THÔNG TIN QUAN TRỌNG */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {/* 1. Lịch & sự kiện sắp tới */}
         <section className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-sm space-y-2">
@@ -294,7 +418,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
           )}
         </section>
 
-        {/* 3. Việc nhà đang chờ (Admin thấy hết, thành viên chỉ thấy việc của mình) */}
+        {/* 3. Việc nhà đang chờ */}
         <section className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
