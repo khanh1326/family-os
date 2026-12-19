@@ -44,7 +44,6 @@ function VividDonut({
               <stop offset="100%" stopColor={gradEnd} />
             </linearGradient>
           </defs>
-          {/* Vòng nền */}
           <circle
             cx="46"
             cy="46"
@@ -53,7 +52,6 @@ function VividDonut({
             stroke="rgba(148,163,184,0.22)"
             strokeWidth="9"
           />
-          {/* Vòng dữ liệu gradient */}
           <circle
             cx="46"
             cy="46"
@@ -160,7 +158,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
             const payload = JSON.parse(text.replace('[CHORE]', ''));
             const assignee =
               payload.assignee || payload.member || n.author_name || 'Cả nhà';
-            // Admin thấy tất cả. Thành viên CHỈ thấy đúng việc giao cho chính mình.
+            // Admin thấy tất cả. Tiger/Ken CHỈ thấy đúng việc giao cho chính mình.
             if (userIsAdmin || assignee === currentUser) {
               const prog =
                 typeof payload.progress === 'number'
@@ -179,9 +177,12 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         } else if (text.startsWith('[HW]')) {
           try {
             const payload = JSON.parse(text.replace('[HW]', ''));
-            hwTotal += 1;
-            if (payload.done) hwDone += 1;
-            else hwList.push({ id: n.id, ...payload });
+            // Admin thấy tất cả. Tiger/Ken CHỈ thấy đúng bài tập của mình.
+            if (userIsAdmin || payload.kid === currentUser) {
+              hwTotal += 1;
+              if (payload.done) hwDone += 1;
+              else hwList.push({ id: n.id, ...payload });
+            }
           } catch {
             // bỏ qua nếu lỗi parse
           }
@@ -196,7 +197,16 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
     setPendingChores(choresList);
     setPendingHw(hwList);
 
-    const evList = eventsRes.data || [];
+    const allEvents = eventsRes.data || [];
+    // Admin thấy tất cả. Tiger/Ken chỉ thấy lịch của mình hoặc lịch chung của "Cả nhà".
+    const evList = userIsAdmin
+      ? allEvents
+      : allEvents.filter(
+          (ev) =>
+            !ev.member_name ||
+            ev.member_name === 'Cả nhà' ||
+            ev.member_name === currentUser
+        );
     setUpcomingEvents(evList);
 
     let chi = 0;
