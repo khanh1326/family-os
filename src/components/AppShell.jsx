@@ -1,11 +1,10 @@
-import { useState } from 'react';
-import { FAMILY_MEMBERS, getMemberMeta } from '../familyMembers';
+import { getMemberMeta } from '../familyMembers';
 
 const NAV_ITEMS = [
   { id: 'home', label: 'Trang chủ', icon: '🏠', activeBg: 'bg-blue-600', activeText: 'text-blue-600' },
   { id: 'calendar', label: 'Lịch', icon: '📅', activeBg: 'bg-sky-600', activeText: 'text-sky-600' },
   { id: 'chores', label: 'Việc nhà', icon: '✅', activeBg: 'bg-amber-500', activeText: 'text-amber-600' },
-  { id: 'finance', label: 'Thu chi', icon: '💰', activeBg: 'bg-emerald-600', activeText: 'text-emerald-600' },
+  { id: 'finance', label: 'Thu chi', icon: '💰', activeBg: 'bg-emerald-600', activeText: 'text-emerald-600', adminOnly: true },
   { id: 'shopping', label: 'Mua sắm', icon: '🛒', activeBg: 'bg-violet-600', activeText: 'text-violet-600' },
   { id: 'diary', label: 'Nhật ký', icon: '📸', activeBg: 'bg-rose-500', activeText: 'text-rose-500' },
 ];
@@ -14,16 +13,12 @@ export default function AppShell({
   activeTab,
   onChangeTab,
   currentUser,
-  onSelectUser,
+  onLogout,
+  userIsAdmin = false,
   children,
 }) {
-  const [showPicker, setShowPicker] = useState(false);
   const currentMeta = getMemberMeta(currentUser);
-
-  const pickMember = (name) => {
-    onSelectUser(name);
-    setShowPicker(false);
-  };
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || userIsAdmin);
 
   return (
     <div className="min-h-screen w-full bg-gradient-to-br from-slate-50 via-blue-50/30 to-rose-50/20 text-slate-800 flex flex-col md:flex-row">
@@ -42,7 +37,7 @@ export default function AppShell({
         </div>
 
         <nav className="space-y-1.5 flex-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const active = activeTab === item.id;
             return (
               <button
@@ -61,52 +56,29 @@ export default function AppShell({
           })}
         </nav>
 
-        {/* Bộ chọn nhanh 4 thành viên */}
-        <div className="pt-4 border-t border-slate-100 relative">
-          {showPicker && (
-            <div className="absolute bottom-full left-0 right-0 mb-2 bg-white rounded-2xl p-2 shadow-xl border border-slate-200 space-y-1 z-50">
-              <div className="px-2 py-1 text-[10px] font-extrabold text-slate-400 uppercase tracking-wide">
-                Ai đang dùng?
-              </div>
-              {FAMILY_MEMBERS.map((m) => (
-                <button
-                  key={m.name}
-                  onClick={() => pickMember(m.name)}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                    currentUser === m.name
-                      ? 'bg-blue-50 text-blue-700 font-bold'
-                      : 'hover:bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <span
-                    className={`w-8 h-8 rounded-full bg-gradient-to-br ${m.avatarBg} text-white flex items-center justify-center text-sm shadow-sm`}
-                  >
-                    {m.icon}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold truncate">{m.name}</div>
-                    <div className="text-[10px] text-slate-400">{m.role}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-
-          <button
-            onClick={() => setShowPicker((v) => !v)}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200/60 transition text-left cursor-pointer"
-          >
+        {/* Thông tin tài khoản + nút Đăng xuất */}
+        <div className="pt-4 border-t border-slate-100 space-y-2">
+          <div className="flex items-center gap-3 px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200/60">
             <div
-              className={`w-9 h-9 rounded-full bg-gradient-to-br ${currentMeta.avatarBg} text-white font-bold flex items-center justify-center text-lg shadow-sm`}
+              className={`w-9 h-9 rounded-full bg-gradient-to-br ${currentMeta.avatarBg} text-white font-bold flex items-center justify-center text-lg shadow-sm shrink-0`}
             >
               {currentMeta.icon}
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-xs font-bold text-slate-800 truncate">
-                {currentUser || 'Chọn thành viên'}
+                {currentUser}
               </div>
-              <div className="text-[11px] text-slate-400">Chạm để đổi người</div>
+              <div className="text-[10px] font-semibold text-slate-400">
+                {userIsAdmin ? '👑 Quản trị viên' : '🎓 Thành viên'}
+              </div>
             </div>
+          </div>
+
+          <button
+            onClick={onLogout}
+            className="w-full py-2 rounded-2xl text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/60 transition cursor-pointer active:scale-[0.98]"
+          >
+            🚪 Đăng xuất
           </button>
         </div>
       </aside>
@@ -122,36 +94,18 @@ export default function AppShell({
           </span>
         </div>
 
-        <div className="relative">
-          <button
-            onClick={() => setShowPicker((v) => !v)}
-            className="flex items-center gap-1.5 text-xs bg-white text-slate-700 font-bold px-3 py-1.5 rounded-full border border-slate-200 shadow-sm active:scale-95 transition"
-          >
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs bg-white text-slate-700 font-bold px-2.5 py-1.5 rounded-full border border-slate-200 shadow-sm">
             <span>{currentMeta.icon}</span>
-            <span>{currentUser || 'Chọn tên'}</span>
+            <span>{currentUser}</span>
+          </div>
+          <button
+            onClick={onLogout}
+            className="text-xs font-bold text-rose-600 bg-rose-50 px-2.5 py-1.5 rounded-full border border-rose-200/70 active:scale-95 transition"
+            title="Đăng xuất"
+          >
+            Thoát
           </button>
-
-          {showPicker && (
-            <div className="absolute right-0 mt-2 w-48 bg-white rounded-2xl p-1.5 shadow-xl border border-slate-200 space-y-1 z-50">
-              {FAMILY_MEMBERS.map((m) => (
-                <button
-                  key={m.name}
-                  onClick={() => pickMember(m.name)}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition ${
-                    currentUser === m.name
-                      ? 'bg-blue-50 text-blue-700 font-bold'
-                      : 'hover:bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <span className="text-base">{m.icon}</span>
-                  <div>
-                    <div className="text-xs font-bold">{m.name}</div>
-                    <div className="text-[10px] text-slate-400">{m.role}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </header>
 
@@ -161,7 +115,7 @@ export default function AppShell({
       {/* Bottom Navigation Bar nổi trên điện thoại */}
       <div className="md:hidden fixed bottom-3 left-3 right-3 z-50">
         <nav className="bg-white/95 backdrop-blur-xl border border-slate-200/80 shadow-xl shadow-slate-300/40 rounded-3xl flex justify-around items-center py-2 px-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const active = activeTab === item.id;
             return (
               <button
