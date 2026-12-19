@@ -16,7 +16,8 @@ export default function TkbSection({
   onDelete,
 }) {
   const [editingId, setEditingId] = useState(null);
-  const [tkbDaysSelected, setTkbDaysSelected] = useState([todayTkbKey]);
+  const [mobileDay, setMobileDay] = useState(todayTkbKey || '2');
+  const [tkbDaysSelected, setTkbDaysSelected] = useState([todayTkbKey || '2']);
   const [tkbSession, setTkbSession] = useState('Sáng');
   const [tkbType, setTkbType] = useState('chinh');
   const [tkbTime, setTkbTime] = useState('');
@@ -34,11 +35,10 @@ export default function TkbSection({
     setTkbSubject('');
     setTkbTime('');
     setTkbNote('');
-    setTkbDaysSelected([todayTkbKey]);
+    setTkbDaysSelected([mobileDay || todayTkbKey || '2']);
   }
 
   function toggleDay(dayKey) {
-    // Khi đang ở chế độ Sửa 1 mục thì chỉ chọn 1 thứ đích
     if (editingId) {
       setTkbDaysSelected([dayKey]);
       return;
@@ -131,9 +131,13 @@ export default function TkbSection({
     }
   }
 
+  const activeMobileDayObj =
+    TKB_DAYS.find((d) => d.key === mobileDay) || TKB_DAYS[0];
+  const activeMobileItems = allKidTkbRows.filter((r) => r.day === mobileDay);
+
   return (
     <div className="space-y-4">
-      {/* Thanh chọn học sinh + Chú thích 3 nhóm trong bảng */}
+      {/* Thanh chọn học sinh + Chú thích 3 nhóm */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-2">
           {KIDS.map((kid) => {
@@ -146,26 +150,26 @@ export default function TkbSection({
                   setSelectedKid(kid);
                   resetForm();
                 }}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-sm font-extrabold border transition cursor-pointer ${
+                className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-extrabold border transition cursor-pointer ${
                   active
                     ? `bg-gradient-to-r ${meta.avatarBg} text-white border-transparent shadow-md`
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                <span className="text-lg">{meta.icon}</span>
+                <span className="text-base">{meta.icon}</span>
                 <span>{kid}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {TYPE_ORDER.map((k) => {
             const v = TKB_TYPES[k];
             return (
               <span
                 key={k}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5 ${v.card}`}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1 ${v.card}`}
               >
                 <span>{v.icon}</span>
                 <span>
@@ -193,7 +197,7 @@ export default function TkbSection({
             >
               {editingId
                 ? `✏️ Sửa lịch học của ${selectedKid}`
-                : `+ Thêm / Copy lịch học cho ${selectedKid} (chọn được nhiều thứ cùng lúc)`}
+                : `+ Thêm / Copy lịch học cho ${selectedKid} (chọn nhiều thứ cùng lúc)`}
             </div>
             {editingId && (
               <button
@@ -217,7 +221,7 @@ export default function TkbSection({
                   type="button"
                   key={k}
                   onClick={() => setTkbType(k)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
                     tkbType === k
                       ? `${v.pill} border-transparent shadow-sm`
                       : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
@@ -240,7 +244,7 @@ export default function TkbSection({
                   type="button"
                   key={d.key}
                   onClick={() => toggleDay(d.key)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
                     active
                       ? editingId
                         ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
@@ -439,110 +443,151 @@ export default function TkbSection({
         </div>
       </div>
 
-      {/* GIAO DIỆN DI ĐỘNG */}
-      <div className="lg:hidden space-y-3.5">
-        {TKB_DAYS.map((day) => {
-          const isToday = day.key === todayTkbKey;
-          const dayItems = allKidTkbRows.filter((r) => r.day === day.key);
+      {/* GIAO DIỆN ĐIỆN THOẠI: Thanh chọn nhanh 1 ngày (T2 → CN), cực gọn và dễ đọc */}
+      <div className="lg:hidden space-y-3">
+        {/* Thanh 7 nút Thứ nằm ngang */}
+        <div className="grid grid-cols-7 gap-1 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-sm">
+          {TKB_DAYS.map((day) => {
+            const isSelected = day.key === mobileDay;
+            const isToday = day.key === todayTkbKey;
+            const count = allKidTkbRows.filter((r) => r.day === day.key).length;
+            return (
+              <button
+                key={day.key}
+                onClick={() => setMobileDay(day.key)}
+                className={`py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 transition active:scale-95 ${
+                  isSelected
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : isToday
+                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <span className="text-xs font-extrabold">{day.short}</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    count > 0
+                      ? isSelected
+                        ? 'bg-amber-300'
+                        : 'bg-indigo-500'
+                      : 'bg-transparent'
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Tiêu đề ngày đang xem */}
+        <div className="flex items-center justify-between px-1">
+          <div className="flex items-center gap-2">
+            <h3 className="text-base font-extrabold text-slate-800">
+              {activeMobileDayObj.label}
+            </h3>
+            {mobileDay === todayTkbKey && (
+              <span className="text-[10px] font-bold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">
+                Hôm nay
+              </span>
+            )}
+          </div>
+          <span className="text-xs font-semibold text-slate-400">
+            {activeMobileItems.length} môn / hoạt động
+          </span>
+        </div>
+
+        {/* 3 thẻ Buổi (Sáng / Chiều / Tối) của ngày đang chọn */}
+        {TKB_SESSIONS.map((session) => {
+          const sessionItems = activeMobileItems
+            .filter((r) => r.session === session.key)
+            .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
 
           return (
             <div
-              key={day.key}
-              className={`bg-white rounded-3xl p-4 border shadow-sm space-y-3 ${
-                isToday ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200/70'
-              }`}
+              key={session.key}
+              className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden"
             >
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`px-2.5 py-1 rounded-xl text-xs font-extrabold ${
-                      isToday ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    {day.label}
-                  </span>
-                  {isToday && (
-                    <span className="text-[11px] font-bold text-indigo-600">Hôm nay</span>
-                  )}
+              <div
+                className={`px-4 py-2.5 flex items-center justify-between border-b border-slate-100 ${session.bg}`}
+              >
+                <div className="flex items-center gap-2 font-extrabold text-sm">
+                  <span className="text-lg">{session.icon}</span>
+                  <span>Buổi {session.label}</span>
                 </div>
-                <span className="text-[11px] font-bold text-slate-400">
-                  {dayItems.length} mục
-                </span>
+                <button
+                  onClick={() => openQuickAdd(mobileDay, session.key)}
+                  className="text-xs font-bold text-indigo-700 bg-white/80 px-2.5 py-1 rounded-xl border border-white active:scale-95"
+                >
+                  + Thêm
+                </button>
               </div>
 
-              {TKB_SESSIONS.map((session) => {
-                const sessionItems = dayItems
-                  .filter((r) => r.session === session.key)
-                  .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
-                if (sessionItems.length === 0) return null;
+              <div className="p-3 space-y-2.5">
+                {sessionItems.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-2">
+                    Chưa có lịch buổi {session.label.toLowerCase()}
+                  </p>
+                ) : (
+                  TYPE_ORDER.map((typeKey) => {
+                    const groupItems = sessionItems.filter(
+                      (i) => (i.type || 'chinh') === typeKey
+                    );
+                    if (groupItems.length === 0) return null;
+                    const typeMeta = TKB_TYPES[typeKey];
 
-                return (
-                  <div key={session.key} className="space-y-2">
-                    <div className="text-xs font-extrabold text-slate-700 flex items-center gap-1">
-                      <span>{session.icon}</span>
-                      <span>{session.label}</span>
-                    </div>
-
-                    {TYPE_ORDER.map((typeKey) => {
-                      const groupItems = sessionItems.filter(
-                        (i) => (i.type || 'chinh') === typeKey
-                      );
-                      if (groupItems.length === 0) return null;
-                      const typeMeta = TKB_TYPES[typeKey];
-
-                      return (
-                        <div key={typeKey} className="space-y-1.5 pl-2 border-l-2 border-slate-100">
-                          <div className={`text-[10px] font-extrabold uppercase ${typeMeta.groupTitle}`}>
-                            {typeMeta.icon} {typeMeta.label}
-                          </div>
-                          {groupItems.map((item) => (
-                            <div
-                              key={item.id}
-                              className={`rounded-2xl p-2.5 border flex items-start justify-between gap-2 ${typeMeta.card}`}
-                            >
-                              <div className="min-w-0">
-                                <div className="font-bold text-sm">{item.title}</div>
-                                {item.start_time && (
-                                  <div className="text-[11px] opacity-80 font-semibold">
-                                    🕒 {item.start_time}
-                                  </div>
-                                )}
-                                {item.text && (
-                                  <p className="text-[11px] opacity-80 mt-0.5">{item.text}</p>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <button
-                                  onClick={() => handleEditItem(item)}
-                                  className="text-xs text-amber-600 font-bold"
-                                >
-                                  Sửa
-                                </button>
-                                <button
-                                  onClick={() => handleCopyItem(item)}
-                                  className="text-xs text-indigo-600 font-bold"
-                                >
-                                  Copy
-                                </button>
-                                <button
-                                  onClick={() => onDelete(item.id)}
-                                  className="text-xs text-rose-500 font-bold"
-                                >
-                                  Xóa
-                                </button>
-                              </div>
-                            </div>
-                          ))}
+                    return (
+                      <div key={typeKey} className="space-y-1.5">
+                        <div
+                          className={`text-[10px] font-extrabold uppercase tracking-wider px-1 ${typeMeta.groupTitle}`}
+                        >
+                          {typeMeta.icon} {typeMeta.label}
                         </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-
-              {dayItems.length === 0 && (
-                <div className="py-3 text-center text-xs text-slate-400">Trống lịch</div>
-              )}
+                        {groupItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className={`rounded-2xl p-3 border space-y-1.5 ${typeMeta.card}`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="font-bold text-sm leading-snug">
+                                {item.title}
+                              </div>
+                              {item.start_time && (
+                                <span className="text-[11px] font-bold bg-white/70 px-2 py-0.5 rounded-lg shrink-0">
+                                  🕒 {item.start_time}
+                                </span>
+                              )}
+                            </div>
+                            {item.text && (
+                              <p className="text-xs opacity-85 leading-relaxed">
+                                {item.text}
+                              </p>
+                            )}
+                            <div className="flex items-center justify-end gap-3 pt-1 border-t border-black/5">
+                              <button
+                                onClick={() => handleEditItem(item)}
+                                className="text-[11px] font-bold text-amber-700"
+                              >
+                                ✏️ Sửa
+                              </button>
+                              <button
+                                onClick={() => handleCopyItem(item)}
+                                className="text-[11px] font-bold text-indigo-700"
+                              >
+                                ⧉ Copy
+                              </button>
+                              <button
+                                onClick={() => onDelete(item.id)}
+                                className="text-[11px] font-bold text-rose-600"
+                              >
+                                ✕ Xóa
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           );
         })}
