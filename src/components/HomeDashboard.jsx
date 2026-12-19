@@ -11,6 +11,17 @@ function getDaysLeft(dateStr) {
   return Math.round((target - now) / (1000 * 60 * 60 * 24));
 }
 
+// Hệ số thưởng/phạt theo số sao đánh giá của Admin
+function calcChorePoints(basePoints, rating) {
+  const base = Number(basePoints) || 10;
+  const r = Number(rating) || 0;
+  if (r === 5) return Math.round(base * 1.2); // 5★: +20% thưởng
+  if (r === 4) return base; // 4★: 100%
+  if (r === 3) return Math.round(base * 0.75); // 3★: 75%
+  if (r > 0 && r <= 2) return Math.round(base * 0.5); // 1-2★: 50%
+  return base; // Chưa chấm sao: tạm tính 100%
+}
+
 // Component biểu đồ vòng tròn (Donut Chart) gradient sinh động bằng SVG thuần
 function VividDonut({
   id,
@@ -89,6 +100,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
   const [upcomingEvents, setUpcomingEvents] = useState([]);
   const [pendingChores, setPendingChores] = useState([]);
   const [pendingHw, setPendingHw] = useState([]);
+  const [leaderboard, setLeaderboard] = useState([]);
   const [stats, setStats] = useState({
     events: 0,
     choresDone: 0,
@@ -149,6 +161,23 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
     const choresList = [];
     const hwList = [];
 
+    // Bảng cộng dồn điểm thưởng theo thành viên
+    const scoreMap = {};
+    const ensureScore = (name) => {
+      if (!name || name === 'Cả nhà') return null;
+      if (!scoreMap[name]) {
+        scoreMap[name] = {
+          name,
+          points: 0,
+          choresDone: 0,
+          hwDone: 0,
+          starSum: 0,
+          starCount: 0,
+        };
+      }
+      return scoreMap[name];
+    };
+
     if (notesRes.data) {
       const normalNotes = [];
       notesRes.data.forEach((n) => {
@@ -158,6 +187,20 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
             const payload = JSON.parse(text.replace('[CHORE]', ''));
             const assignee =
               payload.assignee || payload.member || n.author_name || 'Cả nhà';
+
+            // Cộng điểm vào bảng xếp hạng cho việc nhà đã hoàn thành
+            if (payload.done && (userIsAdmin || assignee === currentUser)) {
+              const entry = ensureScore(assignee);
+              if (entry) {
+                entry.points += calcChorePoints(payload.points, payload.rating);
+                entry.choresDone += 1;
+                if (Number(payload.rating) > 0) {
+                  entry.starSum += Number(payload.rating);
+                  entry.starCount += 1;
+                }
+              }
+            }
+
             // Admin thấy tất cả. Tiger/Ken CHỈ thấy đúng việc giao cho chính mình.
             if (userIsAdmin || assignee === currentUser) {
               const prog =
@@ -177,6 +220,16 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         } else if (text.startsWith('[HW]')) {
           try {
             const payload = JSON.parse(text.replace('[HW]', ''));
+
+            // Cộng +10 điểm cho bài tập đã hoàn thành
+            if (payload.done && (userIsAdmin || payload.kid === currentUser)) {
+              const entry = ensureScore(payload.kid);
+              if (entry) {
+                entry.points += 10;
+                entry.hwDone += 1;
+              }
+            }
+
             // Admin thấy tất cả. Tiger/Ken CHỈ thấy đúng bài tập của mình.
             if (userIsAdmin || payload.kid === currentUser) {
               hwTotal += 1;
@@ -192,6 +245,9 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
       });
       setNotes(normalNotes.slice(0, 5));
     }
+
+    const ranking = Object.values(scoreMap).sort((a, b) => b.points - a.points);
+    setLeaderboard(ranking);
 
     hwList.sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
     setPendingChores(choresList);
@@ -269,6 +325,8 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
     ? Math.round((shoppingBought / stats.shoppingTotal) * 100)
     : 100;
 
+  const MEDALS = ['🥇', '🥈', '🥉', '🏅'];
+
   return (
     <div className="w-full p-2.5 md:p-5 space-y-3.5">
       {/* Banner chào sinh động */}
@@ -287,7 +345,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         </span>
       </div>
 
-      {/* 4 BIỂU ĐỒ VÒNG TRÒN ĐA SẮC (Lưới 2x2 trên điện thoại, 4 cột trên máy tính) */}
+      {/* 4 BIỂU ĐỒ VÒNG TRÒN ĐA SẮC */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 md:gap-3.5">
         <VividDonut
           id="hw"
@@ -338,6 +396,54 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
           sub={`${shoppingBought}/${stats.shoppingTotal} đã mua`}
           onClick={() => onNavigate('shopping')}
         />
+      </section>
+
+      {/* 🏆 BẢNG TỔNG ĐIỂM TÍCH LŨY & XẾP HẠNG */}
+      <section className="bg-gradient-to-br from-amber-50 via-white to-orange-50/70 rounded-3xl p-3.5 md:p-4 border border-amber-200/80 shadow-sm space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-extrabold text-slate-800 text-xs md:text-sm flex items-center gap-1.5">
+            <span>🏆</span>
+            <span>{userIsAdmin ? 'Bảng tổng điểm & xếp hạng cả nhà' : 'Điểm tích lũy của bạn'}</span>
+          </h3>
+          <span className="text-[10px] font-bold text-amber-700 bg-amber-100/80 px-2.5 py-0.5 rounded-full">
+            5★ +20% • 4★ 100% • 3★ 75% • Bài tập +10đ
+          </span>
+        </div>
+
+        {leaderboard.length === 0 ? (
+          <p className="text-xs text-slate-400 text-center py-2">
+            Chưa có điểm tích lũy. Hoàn thành việc nhà hoặc bài tập để nhận điểm nhé!
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            {leaderboard.map((m, idx) => {
+              const meta = getMemberMeta(m.name);
+              const avgStar = m.starCount ? (m.starSum / m.starCount).toFixed(1) : null;
+              return (
+                <div
+                  key={m.name}
+                  className="flex items-center justify-between gap-2 bg-white rounded-2xl px-3 py-2.5 border border-amber-100 shadow-sm"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-lg leading-none">{userIsAdmin ? MEDALS[idx] || '⭐' : '⭐'}</span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-slate-800 truncate">
+                        {meta.icon} {m.name}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {m.choresDone} việc • {m.hwDone} bài
+                        {avgStar ? ` • ${avgStar}★` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-xs font-black text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl">
+                    {m.points}đ
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* 4 KHỐI THÔNG TIN QUAN TRỌNG */}
