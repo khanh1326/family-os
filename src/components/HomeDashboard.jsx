@@ -79,8 +79,8 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
           try {
             const payload = JSON.parse(text.replace('[CHORE]', ''));
             const assignee = payload.assignee || payload.member || n.author_name || 'Cả nhà';
-            // Chỉ Admin hoặc đúng người được giao việc / Cả nhà mới nhìn thấy
-            if (userIsAdmin || assignee === currentUser || assignee === 'Cả nhà') {
+            // Admin thấy tất cả. Thành viên CHỈ thấy đúng việc giao cho chính mình.
+            if (userIsAdmin || assignee === currentUser) {
               choresTotal += 1;
               if (payload.done) choresDone += 1;
               else choresList.push({ id: n.id, ...payload, assignee });
@@ -294,7 +294,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
           )}
         </section>
 
-        {/* 3. Việc nhà đang chờ (đã phân quyền theo người dùng) */}
+        {/* 3. Việc nhà đang chờ (Admin thấy hết, thành viên chỉ thấy việc của mình) */}
         <section className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
