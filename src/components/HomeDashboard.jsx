@@ -100,6 +100,8 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
   const [upcomingEvents, setUpcomingEvents] = useState([]);
   const [pendingChores, setPendingChores] = useState([]);
   const [pendingHw, setPendingHw] = useState([]);
+  const [healthItems, setHealthItems] = useState([]);
+  const [workItems, setWorkItems] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
   const [stats, setStats] = useState({
     events: 0,
@@ -108,6 +110,12 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
     choresAvgProgress: 0,
     hwDone: 0,
     hwTotal: 0,
+    healthTotal: 0,
+    healthFollowUp: 0,
+    workDone: 0,
+    workTotal: 0,
+    workPending: 0,
+    workUrgent: 0,
     chi: 0,
     shoppingPending: 0,
     shoppingTotal: 0,
@@ -158,8 +166,16 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
     let choresProgressSum = 0;
     let hwTotal = 0;
     let hwDone = 0;
+    let healthTotal = 0;
+    let healthFollowUp = 0;
+    let workTotal = 0;
+    let workDone = 0;
+    let workPending = 0;
+    let workUrgent = 0;
     const choresList = [];
     const hwList = [];
+    const healthList = [];
+    const workList = [];
 
     // Bảng cộng dồn điểm thưởng theo thành viên
     const scoreMap = {};
@@ -188,7 +204,6 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
             const assignee =
               payload.assignee || payload.member || n.author_name || 'Cả nhà';
 
-            // Cộng điểm vào bảng xếp hạng cho việc nhà đã hoàn thành
             if (payload.done && (userIsAdmin || assignee === currentUser)) {
               const entry = ensureScore(assignee);
               if (entry) {
@@ -201,7 +216,6 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
               }
             }
 
-            // Admin thấy tất cả. Tiger/Ken CHỈ thấy đúng việc giao cho chính mình.
             if (userIsAdmin || assignee === currentUser) {
               const prog =
                 typeof payload.progress === 'number'
@@ -221,7 +235,6 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
           try {
             const payload = JSON.parse(text.replace('[HW]', ''));
 
-            // Cộng +10 điểm cho bài tập đã hoàn thành
             if (payload.done && (userIsAdmin || payload.kid === currentUser)) {
               const entry = ensureScore(payload.kid);
               if (entry) {
@@ -230,7 +243,6 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
               }
             }
 
-            // Admin thấy tất cả. Tiger/Ken CHỈ thấy đúng bài tập của mình.
             if (userIsAdmin || payload.kid === currentUser) {
               hwTotal += 1;
               if (payload.done) hwDone += 1;
@@ -238,6 +250,36 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
             }
           } catch {
             // bỏ qua nếu lỗi parse
+          }
+        } else if (text.startsWith('[HEALTH]')) {
+          try {
+            const payload = JSON.parse(text.replace('[HEALTH]', ''));
+            const member = payload.member || n.author_name || 'Cả nhà';
+            if (userIsAdmin || member === currentUser) {
+              healthTotal += 1;
+              if (payload.followUpDate && payload.followUpDate >= today) {
+                healthFollowUp += 1;
+              }
+              healthList.push({ id: n.id, ...payload, member });
+            }
+          } catch {
+            // bỏ qua nếu lỗi parse
+          }
+        } else if (text.startsWith('[WORK]')) {
+          if (userIsAdmin) {
+            try {
+              const payload = JSON.parse(text.replace('[WORK]', ''));
+              workTotal += 1;
+              if (payload.done) {
+                workDone += 1;
+              } else {
+                workPending += 1;
+                if (payload.priority === 'high') workUrgent += 1;
+                workList.push({ id: n.id, ...payload });
+              }
+            } catch {
+              // bỏ qua nếu lỗi parse
+            }
           }
         } else {
           normalNotes.push(n);
@@ -253,8 +295,19 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
     setPendingChores(choresList);
     setPendingHw(hwList);
 
+    healthList.sort((a, b) =>
+      (a.followUpDate || '9999').localeCompare(b.followUpDate || '9999')
+    );
+    setHealthItems(healthList);
+
+    workList.sort((a, b) => {
+      if (a.priority === 'high' && b.priority !== 'high') return -1;
+      if (a.priority !== 'high' && b.priority === 'high') return 1;
+      return (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
+    });
+    setWorkItems(workList);
+
     const allEvents = eventsRes.data || [];
-    // Admin thấy tất cả. Tiger/Ken chỉ thấy lịch của mình hoặc lịch chung của "Cả nhà".
     const evList = userIsAdmin
       ? allEvents
       : allEvents.filter(
@@ -279,6 +332,12 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
       choresAvgProgress: choresTotal ? Math.round(choresProgressSum / choresTotal) : 0,
       hwDone,
       hwTotal,
+      healthTotal,
+      healthFollowUp,
+      workDone,
+      workTotal,
+      workPending,
+      workUrgent,
       chi,
       shoppingPending: shopPendingRes.count || 0,
       shoppingTotal: shopAllRes.count || 0,
@@ -324,6 +383,12 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
   const shoppingPercent = stats.shoppingTotal
     ? Math.round((shoppingBought / stats.shoppingTotal) * 100)
     : 100;
+  const healthPercent = stats.healthTotal
+    ? Math.round(((stats.healthTotal - stats.healthFollowUp) / stats.healthTotal) * 100)
+    : 100;
+  const workPercent = stats.workTotal
+    ? Math.round((stats.workDone / stats.workTotal) * 100)
+    : 0;
 
   const MEDALS = ['🥇', '🥈', '🥉', '🏅'];
 
@@ -338,6 +403,10 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
           <p className="text-[11px] md:text-xs text-blue-50 mt-0.5 font-medium">
             {stats.events} lịch sắp tới • {hwPending} bài tập • {choresPending} việc nhà •{' '}
             {stats.shoppingPending} món cần mua
+            {stats.healthTotal > 0 ? ` • ${stats.healthTotal} hồ sơ sức khỏe` : ''}
+            {userIsAdmin && stats.workPending > 0
+              ? ` • ${stats.workPending} việc Ba & Mẹ`
+              : ''}
           </p>
         </div>
         <span className="shrink-0 text-[11px] font-extrabold bg-white/25 backdrop-blur-md px-3 py-1.5 rounded-full capitalize border border-white/20">
@@ -345,8 +414,12 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         </span>
       </div>
 
-      {/* 4 BIỂU ĐỒ VÒNG TRÒN ĐA SẮC */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 md:gap-3.5">
+      {/* CÁC BIỂU ĐỒ VÒNG TRÒN ĐA SẮC (GỒM CẢ SỨC KHỎE & CÔNG VIỆC) */}
+      <section
+        className={`grid grid-cols-2 sm:grid-cols-3 gap-2.5 md:gap-3.5 ${
+          userIsAdmin ? 'lg:grid-cols-6' : 'lg:grid-cols-5'
+        }`}
+      >
         <VividDonut
           id="hw"
           percent={hwPercent}
@@ -357,7 +430,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
           icon="📝"
           label="Bài tập"
           sub={`${stats.hwDone}/${stats.hwTotal} đã xong`}
-          onClick={() => onNavigate('calendar')}
+          onClick={() => onNavigate('calendar', 'homework')}
         />
         <VividDonut
           id="chores"
@@ -396,6 +469,41 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
           sub={`${shoppingBought}/${stats.shoppingTotal} đã mua`}
           onClick={() => onNavigate('shopping')}
         />
+        <VividDonut
+          id="health"
+          percent={healthPercent}
+          displayText={`${stats.healthTotal} hs`}
+          gradStart="#14b8a6"
+          gradEnd="#059669"
+          bgClass="bg-gradient-to-br from-teal-50/90 to-emerald-50/70"
+          textClass="text-teal-700"
+          icon="🏥"
+          label="Sức khỏe"
+          sub={
+            stats.healthFollowUp > 0
+              ? `${stats.healthFollowUp} lịch tái khám`
+              : 'Ổn định'
+          }
+          onClick={() => onNavigate('health')}
+        />
+        {userIsAdmin && (
+          <VividDonut
+            id="work"
+            percent={workPercent}
+            gradStart="#4f46e5"
+            gradEnd="#312e81"
+            bgClass="bg-gradient-to-br from-slate-100/90 to-indigo-50/80"
+            textClass="text-indigo-900"
+            icon="💼"
+            label="Công việc"
+            sub={
+              stats.workUrgent > 0
+                ? `${stats.workDone}/${stats.workTotal} • ${stats.workUrgent} gấp`
+                : `${stats.workDone}/${stats.workTotal} đã xong`
+            }
+            onClick={() => onNavigate('work')}
+          />
+        )}
       </section>
 
       {/* 🏆 BẢNG TỔNG ĐIỂM TÍCH LŨY & XẾP HẠNG */}
@@ -446,7 +554,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
         )}
       </section>
 
-      {/* 4 KHỐI THÔNG TIN QUAN TRỌNG */}
+      {/* CÁC KHỐI THÔNG TIN QUAN TRỌNG */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {/* 1. Lịch & sự kiện sắp tới */}
         <section className="bg-white/95 rounded-3xl p-3.5 border border-slate-200/80 shadow-sm space-y-2">
@@ -510,7 +618,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
               📝 Bài tập chưa xong ({hwPending})
             </h3>
             <button
-              onClick={() => onNavigate('calendar')}
+              onClick={() => onNavigate('calendar', 'homework')}
               className="text-[11px] font-bold text-indigo-600 cursor-pointer hover:underline"
             >
               Mở bài tập ›
@@ -661,6 +769,118 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
             )}
           </div>
         </section>
+
+        {/* 5. Sức khỏe & Lịch tái khám */}
+        <section
+          className={`bg-white/95 rounded-3xl p-3.5 border border-slate-200/80 shadow-sm space-y-2 ${
+            userIsAdmin ? '' : 'lg:col-span-2'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
+              🏥 Sức khỏe & tái khám ({stats.healthTotal})
+            </h3>
+            <button
+              onClick={() => onNavigate('health')}
+              className="text-[11px] font-bold text-emerald-600 cursor-pointer hover:underline"
+            >
+              Mở sức khỏe ›
+            </button>
+          </div>
+          {healthItems.length === 0 ? (
+            <p className="text-xs text-slate-400 text-center py-2">
+              Chưa có hồ sơ sức khỏe nào.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {healthItems.slice(0, 3).map((item) => {
+                const member = getMemberMeta(item.member);
+                const daysLeft = item.followUpDate
+                  ? getDaysLeft(item.followUpDate)
+                  : null;
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-emerald-50/70 border border-emerald-100"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-800 text-xs truncate">
+                        {item.title || 'Hồ sơ sức khỏe'}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {member.icon} {item.member}
+                        {item.followUpDate
+                          ? ` • Tái khám ${item.followUpDate.slice(8, 10)}/${item.followUpDate.slice(5, 7)}`
+                          : ''}
+                      </div>
+                    </div>
+                    {daysLeft !== null && daysLeft >= 0 && (
+                      <span className="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white text-emerald-700 border border-emerald-200">
+                        {daysLeft === 0 ? 'Hôm nay' : daysLeft === 1 ? 'Mai' : `${daysLeft}n`}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 6. Công việc Ba & Mẹ - Chỉ Admin thấy */}
+        {userIsAdmin && (
+          <section className="bg-white/95 rounded-3xl p-3.5 border border-slate-200/80 shadow-sm space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-slate-800 text-xs md:text-sm">
+                💼 Công việc Ba & Mẹ ({stats.workPending})
+              </h3>
+              <button
+                onClick={() => onNavigate('work')}
+                className="text-[11px] font-bold text-indigo-600 cursor-pointer hover:underline"
+              >
+                Mở công việc ›
+              </button>
+            </div>
+            {workItems.length === 0 ? (
+              <p className="text-xs text-emerald-600 font-semibold text-center py-2">
+                🎉 Không có công việc tồn đọng!
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {workItems.slice(0, 3).map((w) => {
+                  const isHigh = w.priority === 'high';
+                  return (
+                    <div
+                      key={w.id}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border ${
+                        isHigh
+                          ? 'bg-rose-50/70 border-rose-200'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-800 text-xs truncate">
+                          {isHigh ? '🔥 ' : ''}
+                          {w.title}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {w.owner || 'Ba & Mẹ'}
+                          {w.dueDate
+                            ? ` • Hạn ${w.dueDate.slice(8, 10)}/${w.dueDate.slice(5, 7)}`
+                            : ''}
+                        </div>
+                      </div>
+                      {isHigh && (
+                        <span className="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-500 text-white">
+                          Gấp
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );
