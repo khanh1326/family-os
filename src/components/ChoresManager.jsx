@@ -1,12 +1,25 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../supabaseClient';
+import { FAMILY_MEMBERS, getMemberMeta, isAdmin } from '../familyMembers';
 
-export default function ChoresManager({ currentUser }) {
+const PROGRESS_STEPS = [0, 25, 50, 75, 100];
+
+export default function ChoresManager({ currentUser, userIsAdmin }) {
+  const admin = userIsAdmin ?? isAdmin(currentUser);
   const [chores, setChores] = useState([]);
+  const [filterMember, setFilterMember] = useState('all');
   const [showForm, setShowForm] = useState(false);
-  const [task, setTask] = useState('');
-  const [assignee, setAssignee] = useState(currentUser || '');
+
+  // Form giao việc mới (chỉ Admin)
+  const [title, setTitle] = useState('');
+  const [assignee, setAssignee] = useState('Tiger');
+  const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
   const [points, setPoints] = useState(10);
+
+  // State mở khung đánh giá của Admin
+  const [reviewingId, setReviewingId] = useState(null);
+  const [draftRating, setDraftRating] = useState(5);
+  const [draftNote, setDraftNote] = useState('');
 
   useEffect(() => {
     fetchChores();
@@ -23,14 +36,29 @@ export default function ChoresManager({ currentUser }) {
       const parsed = data.map((row) => {
         try {
           const payload = JSON.parse(row.content.replace('[CHORE]', ''));
-          return { id: row.id, ...payload };
+          return {
+            id: row.id,
+            title: payload.title || payload.task || payload.name || 'Việc nhà',
+            assignee: payload.assignee || payload.member || row.author_name || 'Cả nhà',
+            dueDate: payload.dueDate || '',
+            points: Number(payload.points) || 10,
+            progress: typeof payload.progress === 'number' ? payload.progress : payload.done ? 100 : 0,
+            done: Boolean(payload.done),
+            rating: Number(payload.rating) || 0,
+            reviewNote: payload.reviewNote || '',
+            assignedBy: payload.assignedBy || 'Ba Khánh',
+          };
         } catch {
           return {
             id: row.id,
-            title: row.content,
+            title: row.content.replace('[CHORE]', ''),
             assignee: row.author_name || 'Cả nhà',
+            dueDate: '',
             points: 10,
+            progress: 0,
             done: false,
+            rating: 0,
+            reviewNote: '',
           };
         }
       });
@@ -38,211 +66,416 @@ export default function ChoresManager({ currentUser }) {
     }
   }
 
-  async function addChore(e) {
+  async function saveChore(item, patch) {
+    const updated = { ...item, ...patch };
+    const { id, ...payload } = updated;
+    const { error } = await supabase
+      .from('family_notes')
+      .update({
+        content: `[CHORE]${JSON.stringify(payload)}`,
+        author_name: updated.assignee,
+      })
+      .eq('id', id);
+
+    if (!error) {
+      setChores((prev) => prev.map((c) => (c.id === id ? updated : c)));
+    }
+  }
+
+  async function handleAdd(e) {
     e.preventDefault();
-    if (!task.trim()) return;
+    if (!title.trim()) return;
     const payload = {
-      title: task.trim(),
-      assignee: assignee.trim() || 'Cả nhà',
+      title: title.trim(),
+      assignee,
+      dueDate,
       points: Number(points) || 10,
+      progress: 0,
       done: false,
+      rating: 0,
+      reviewNote: '',
+      assignedBy: currentUser || 'Ba Khánh',
     };
     const { error } = await supabase.from('family_notes').insert([
       {
         content: `[CHORE]${JSON.stringify(payload)}`,
-        author_name: payload.assignee,
+        author_name: assignee,
         is_pinned: false,
       },
     ]);
     if (!error) {
-      setTask('');
+      setTitle('');
       setShowForm(false);
       fetchChores();
     }
   }
 
-  async function toggleDone(chore) {
-    const updated = {
-      title: chore.title,
-      assignee: chore.assignee,
-      points: chore.points,
-      done: !chore.done,
-    };
-    const { error } = await supabase
-      .from('family_notes')
-      .update({ content: `[CHORE]${JSON.stringify(updated)}` })
-      .eq('id', chore.id);
-    if (!error) {
-      setChores((prev) =>
-        prev.map((c) => (c.id === chore.id ? { ...c, done: !c.done } : c))
-      );
-    }
+  async function handleUpdateProgress(item, nextProgress) {
+    await saveChore(item, {
+      progress: nextProgress,
+      done: nextProgress === 100,
+    });
   }
 
-  async function deleteChore(id) {
+  function openReview(item) {
+    setReviewingId(item.id);
+    setDraftRating(item.rating || 5);
+    setDraftNote(item.reviewNote || '');
+  }
+
+  async function handleSaveReview(item) {
+    await saveChore(item, {
+      rating: draftRating,
+      reviewNote: draftNote.trim(),
+      progress: 100,
+      done: true,
+    });
+    setReviewingId(null);
+  }
+
+  async function handleDelete(id) {
     await supabase.from('family_notes').delete().eq('id', id);
     setChores((prev) => prev.filter((c) => c.id !== id));
   }
 
-  const doneCount = chores.filter((c) => c.done).length;
-  const percent = chores.length ? Math.round((doneCount / chores.length) * 100) : 0;
+  // PHÂN QUYỀN HIỂN THỊ:
+  // Admin thấy tất cả. Thành viên chỉ thấy việc của chính mình hoặc "Cả nhà".
+  const visibleChores = admin
+    ? chores
+    : chores.filter(
+        (c) => c.assignee === currentUser || c.assignee === 'Cả nhà'
+      );
 
-  const scores = chores
-    .filter((c) => c.done)
-    .reduce((acc, c) => {
-      acc[c.assignee] = (acc[c.assignee] || 0) + (Number(c.points) || 0);
-      return acc;
-    }, {});
+  const filtered =
+    admin && filterMember !== 'all'
+      ? visibleChores.filter((c) => c.assignee === filterMember)
+      : visibleChores;
+
+  const sorted = [...filtered].sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    return (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
+  });
+
+  const doneCount = visibleChores.filter((c) => c.done).length;
+  const avgProgress = visibleChores.length
+    ? Math.round(
+        visibleChores.reduce((sum, c) => sum + (c.progress || 0), 0) /
+          visibleChores.length
+      )
+    : 0;
 
   return (
-    <div className="w-full p-3 md:p-5 space-y-5">
-      <div className="relative overflow-hidden bg-gradient-to-r from-amber-500 to-orange-500 rounded-3xl p-5 md:p-6 text-white shadow-lg shadow-amber-200/60">
-        <div className="absolute -right-6 -top-6 w-28 h-28 rounded-full bg-white/15 blur-xl" />
-        <div className="relative z-10 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3.5">
-              <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center text-3xl shadow-inner">
-                ✅
-              </div>
-              <div>
-                <h2 className="text-xl md:text-2xl font-extrabold">Việc nhà & Chấm điểm</h2>
-                <p className="text-amber-50 text-xs md:text-sm mt-0.5">
-                  Đã hoàn thành {doneCount}/{chores.length} công việc ({percent}%)
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => setShowForm((v) => !v)}
-              className="bg-white text-orange-600 hover:bg-amber-50 font-bold text-xs md:text-sm px-4 py-2.5 rounded-2xl shadow-sm transition active:scale-95 cursor-pointer"
-            >
-              {showForm ? '✕ Đóng' : '+ Thêm việc mới'}
-            </button>
+    <div className="w-full p-3 md:p-5 space-y-4">
+      {/* Banner Header */}
+      <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 rounded-3xl p-5 text-white shadow-lg shadow-amber-200/60 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center text-2xl">
+            ✅
           </div>
-          <div className="w-full h-2.5 bg-white/25 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-white rounded-full transition-all duration-300"
-              style={{ width: `${percent}%` }}
-            />
+          <div>
+            <h2 className="text-lg md:text-2xl font-extrabold">
+              Phân công việc nhà
+            </h2>
+            <p className="text-amber-50 text-xs md:text-sm">
+              {admin
+                ? `${doneCount}/${visibleChores.length} việc xong • Tiến độ trung bình ${avgProgress}%`
+                : `Việc được giao cho ${currentUser}: ${doneCount}/${visibleChores.length} hoàn thành`}
+            </p>
           </div>
         </div>
+
+        {admin && (
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            className="bg-white text-orange-600 hover:bg-amber-50 font-bold text-xs md:text-sm px-4 py-2.5 rounded-2xl shadow-sm transition active:scale-95 cursor-pointer"
+          >
+            {showForm ? '✕ Đóng' : '+ Giao việc mới'}
+          </button>
+        )}
       </div>
 
-      {/* Form phân công việc (ẩn mặc định) */}
-      {showForm && (
-        <form
-          onSubmit={addChore}
-          className="bg-white rounded-3xl p-4 md:p-5 border border-amber-200 shadow-md grid grid-cols-1 sm:grid-cols-12 gap-3"
-        >
-          <input
-            type="text"
-            value={task}
-            onChange={(e) => setTask(e.target.value)}
-            placeholder="Công việc (VD: Rửa chén, Lau nhà, Nấu cơm...)"
-            className="sm:col-span-6 px-3.5 py-2.5 text-sm rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-            autoFocus
-          />
-          <input
-            type="text"
-            value={assignee}
-            onChange={(e) => setAssignee(e.target.value)}
-            placeholder="Người phụ trách"
-            className="sm:col-span-3 px-3.5 py-2.5 text-sm rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white"
-          />
-          <input
-            type="number"
-            value={points}
-            onChange={(e) => setPoints(e.target.value)}
-            placeholder="Điểm thưởng"
-            className="sm:col-span-3 px-3.5 py-2.5 text-sm rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white"
-          />
+      {/* Bộ lọc theo thành viên (chỉ Admin mới thấy) */}
+      {admin && (
+        <div className="flex flex-wrap gap-1.5">
           <button
-            type="submit"
-            className="sm:col-span-12 bg-gradient-to-r from-amber-500 to-orange-500 hover:opacity-95 text-white font-bold py-3 rounded-2xl text-sm shadow-sm cursor-pointer active:scale-[0.99] transition"
+            onClick={() => setFilterMember('all')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+              filterMember === 'all'
+                ? 'bg-slate-800 text-white border-slate-800'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
           >
-            Lưu công việc
+            Tất cả ({chores.length})
           </button>
+          {[...FAMILY_MEMBERS.map((m) => m.name), 'Cả nhà'].map((name) => {
+            const meta = getMemberMeta(name);
+            const active = filterMember === name;
+            const count = chores.filter((c) => c.assignee === name).length;
+            return (
+              <button
+                key={name}
+                onClick={() => setFilterMember(name)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  active
+                    ? 'bg-orange-500 text-white border-orange-500 shadow-sm'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {meta.icon} {name} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Form giao việc mới (chỉ Admin) */}
+      {admin && showForm && (
+        <form
+          onSubmit={handleAdd}
+          className="bg-white rounded-3xl p-4 md:p-5 border border-amber-200 shadow-md space-y-3"
+        >
+          <div className="text-xs font-extrabold text-orange-700 uppercase tracking-wide">
+            + Giao công việc mới (chỉ Admin & người nhận thấy)
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {[...FAMILY_MEMBERS.map((m) => m.name), 'Cả nhà'].map((name) => {
+              const meta = getMemberMeta(name);
+              const active = assignee === name;
+              return (
+                <button
+                  type="button"
+                  key={name}
+                  onClick={() => setAssignee(name)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    active
+                      ? 'bg-orange-500 text-white border-orange-500 shadow-sm'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {meta.icon} {name}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <input
+              type="text"
+              placeholder="Tên công việc (VD: Rửa bát, Quét nhà, Gấp quần áo...)"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="sm:col-span-6 px-3.5 py-2.5 text-sm rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+              autoFocus
+            />
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              className="sm:col-span-3 px-3 py-2.5 text-sm rounded-2xl bg-slate-50 border border-slate-200"
+            />
+            <input
+              type="number"
+              value={points}
+              onChange={(e) => setPoints(e.target.value)}
+              placeholder="Điểm thưởng"
+              className="sm:col-span-3 px-3 py-2.5 text-sm rounded-2xl bg-slate-50 border border-slate-200"
+            />
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold px-6 py-2.5 rounded-2xl text-sm shadow-sm cursor-pointer active:scale-95"
+            >
+              Giao việc
+            </button>
+          </div>
         </form>
       )}
 
-      {Object.keys(scores).length > 0 && (
-        <div className="bg-white rounded-3xl p-4 border border-amber-200/70 shadow-sm">
-          <div className="text-xs font-extrabold text-amber-700 uppercase tracking-wide mb-2.5">
-            🏆 Bảng vàng khen thưởng
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {Object.entries(scores)
-              .sort((a, b) => b[1] - a[1])
-              .map(([name, pts], idx) => (
-                <div
-                  key={name}
-                  className="px-3.5 py-2 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 text-amber-900 text-sm font-bold flex items-center gap-1.5"
-                >
-                  <span>{idx === 0 ? '🥇' : idx === 1 ? '🥈' : '⭐'}</span>
-                  <span>{name}:</span>
-                  <span className="text-orange-600">{pts} điểm</span>
-                </div>
-              ))}
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-2.5">
-        {chores.length === 0 ? (
-          <div className="bg-white rounded-3xl p-10 text-center text-slate-400 border border-dashed border-slate-200 text-sm space-y-2">
-            <p>Chưa có công việc nào được phân công.</p>
-            <button
-              onClick={() => setShowForm(true)}
-              className="text-xs font-bold text-orange-600 hover:underline cursor-pointer"
-            >
-              + Thêm công việc đầu tiên
-            </button>
+      {/* Danh sách công việc */}
+      <div className="space-y-3">
+        {sorted.length === 0 ? (
+          <div className="bg-white rounded-3xl p-8 text-center text-slate-400 border border-dashed border-slate-200 text-sm">
+            Không có công việc nào được giao.
           </div>
         ) : (
-          chores.map((c) => (
-            <div
-              key={c.id}
-              className={`flex items-center justify-between gap-3 p-4 rounded-3xl border transition-all ${
-                c.done
-                  ? 'bg-emerald-50/60 border-emerald-200/70 opacity-75'
-                  : 'bg-white border-slate-200/70 shadow-sm hover:shadow-md'
-              }`}
-            >
+          sorted.map((item) => {
+            const meta = getMemberMeta(item.assignee);
+            const progress = item.progress || 0;
+            const isReviewing = reviewingId === item.id;
+
+            return (
               <div
-                onClick={() => toggleDone(c)}
-                className="flex items-center gap-3.5 flex-1 cursor-pointer"
+                key={item.id}
+                className={`bg-white rounded-3xl p-4 border shadow-sm space-y-3 transition ${
+                  item.done ? 'border-emerald-200 bg-emerald-50/30' : 'border-slate-200/80'
+                }`}
               >
-                <input
-                  type="checkbox"
-                  checked={c.done}
-                  onChange={() => {}}
-                  className="w-5 h-5 accent-emerald-600 cursor-pointer"
-                />
-                <div>
-                  <div
-                    className={`font-bold text-sm md:text-base ${
-                      c.done ? 'line-through text-slate-400' : 'text-slate-800'
-                    }`}
-                  >
-                    {c.title}
+                {/* Tiêu đề + người nhận + nút xóa (Admin) */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div
+                      className={`font-extrabold text-sm md:text-base ${
+                        item.done ? 'text-emerald-700' : 'text-slate-800'
+                      }`}
+                    >
+                      {item.done ? '✅ ' : '📌 '}
+                      {item.title}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]">
+                      <span className={`px-2 py-0.5 rounded-full font-bold border ${meta.badge}`}>
+                        {meta.icon} {item.assignee}
+                      </span>
+                      {item.dueDate && (
+                        <span className="px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-600">
+                          📅 {item.dueDate.split('-').reverse().join('/')}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700">
+                        ⭐ +{item.points} điểm
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 mt-1 text-xs">
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">
-                      👤 {c.assignee}
+
+                  {admin && (
+                    <button
+                      onClick={() => handleDelete(item.id)}
+                      className="text-xs text-slate-400 hover:text-rose-500 font-semibold px-2 py-1 rounded-lg hover:bg-rose-50 cursor-pointer shrink-0"
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </div>
+
+                {/* THANH TIẾN ĐỘ THỰC HIỆN (0% -> 25% -> 50% -> 75% -> 100%) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold">
+                    <span className="text-slate-500">
+                      Tiến độ thực hiện:{' '}
+                      <span className={progress === 100 ? 'text-emerald-600' : 'text-orange-600'}>
+                        {progress === 100
+                          ? item.rating > 0
+                            ? 'Đã đánh giá'
+                            : 'Hoàn thành (chờ đánh giá)'
+                          : progress > 0
+                          ? 'Đang làm'
+                          : 'Chưa bắt đầu'}
+                      </span>
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-bold">
-                      ⭐ +{c.points} điểm
-                    </span>
+                    <span className="text-slate-700">{progress}%</span>
+                  </div>
+
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        progress === 100
+                          ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
+                          : 'bg-gradient-to-r from-amber-400 to-orange-500'
+                      }`}
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {PROGRESS_STEPS.map((step) => (
+                      <button
+                        key={step}
+                        type="button"
+                        onClick={() => handleUpdateProgress(item, step)}
+                        className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                          progress === step
+                            ? step === 100
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                              : 'bg-orange-500 text-white border-orange-500 shadow-sm'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {step}%
+                      </button>
+                    ))}
                   </div>
                 </div>
+
+                {/* PHẦN ĐÁNH GIÁ & NHẬN XÉT */}
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
+                      <span>Đánh giá:</span>
+                      {item.rating > 0 ? (
+                        <span className="text-amber-500 tracking-wider">
+                          {'★'.repeat(item.rating)}
+                          {'☆'.repeat(5 - item.rating)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 font-medium">Chưa đánh giá</span>
+                      )}
+                    </div>
+
+                    {admin && !isReviewing && (
+                      <button
+                        onClick={() => openReview(item)}
+                        className="text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-3 py-1 rounded-xl cursor-pointer transition"
+                      >
+                        {item.rating > 0 ? '✏️ Sửa đánh giá' : '⭐ Đánh giá'}
+                      </button>
+                    )}
+                  </div>
+
+                  {item.reviewNote && !isReviewing && (
+                    <div className="text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-100">
+                      💬 <span className="font-semibold">Nhận xét:</span> {item.reviewNote}
+                    </div>
+                  )}
+
+                  {/* Form chấm sao & nhận xét của Admin */}
+                  {admin && isReviewing && (
+                    <div className="bg-indigo-50/60 border border-indigo-100 rounded-2xl p-3 space-y-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-indigo-800 mr-1">Chấm sao:</span>
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            key={star}
+                            type="button"
+                            onClick={() => setDraftRating(star)}
+                            className={`text-xl cursor-pointer transition ${
+                              star <= draftRating ? 'text-amber-400 scale-110' : 'text-slate-300'
+                            }`}
+                          >
+                            ★
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Nhận xét (VD: Làm rất sạch sẽ, lần sau cố gắng nhanh hơn nhé...)"
+                        value={draftNote}
+                        onChange={(e) => setDraftNote(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-white border border-indigo-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setReviewingId(null)}
+                          className="text-xs font-bold text-slate-500 px-3 py-1.5 rounded-xl cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveReview(item)}
+                          className="text-xs font-bold bg-indigo-600 text-white px-4 py-1.5 rounded-xl cursor-pointer active:scale-95"
+                        >
+                          Lưu đánh giá
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
-              <button
-                onClick={() => deleteChore(c.id)}
-                className="text-xs text-slate-400 hover:text-red-500 font-semibold px-2 py-1 rounded-lg hover:bg-red-50 transition cursor-pointer"
-              >
-                Xóa
-              </button>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>
